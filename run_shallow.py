@@ -5,8 +5,10 @@ from train import run_subject
 
 N_CHANS, N_TIMES = 64, 640
 
-CONFIG = dict(n_filters=40, kernel_length=16, pool_length=48, pool_stride=10, dropout=0.5)
-TRAIN = dict(max_epochs=200, lr=1e-3, batch_size=16, patience=25)
+# n_filters and lr were chosen by tune_shallow.py (lowest validation loss)
+CONFIG = dict(n_filters=10, kernel_length=16, pool_length=48, pool_stride=10, dropout=0.5)
+# longer schedule than EEGNet: this model learns more slowly
+TRAIN = dict(max_epochs=400, lr=3e-4, batch_size=16, patience=100)
 
 
 def build_shallow():
