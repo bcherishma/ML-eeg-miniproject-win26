@@ -1,7 +1,7 @@
 from mne.datasets import eegbci
 
-subject = 1
 runs = [6, 10, 14]
 
-files = eegbci.load_data(subject, runs, path="data")
-print(files)
+for subject in range(1, 6):
+    files = eegbci.load_data(subject, runs, path="data", update_path=False)
+    print(subject, [f.name for f in files])
