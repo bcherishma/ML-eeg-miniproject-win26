@@ -19,7 +19,7 @@ if __name__ == "__main__":
     # python run_eegnet.py        -> quick test: subject 1, 1 seed
     # python run_eegnet.py full   -> subjects 1-10, 5 seeds
     if len(sys.argv) > 1 and sys.argv[1] == "full":
-        subjects, seeds = range(1, 11), (0, 1, 2, 3, 4)
+        subjects, seeds = range(1, 11), (0, 1, 2)
     else:
         subjects, seeds = [1], (0,)
 

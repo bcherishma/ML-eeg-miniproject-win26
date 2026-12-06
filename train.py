@@ -89,6 +89,7 @@ def run_subject(model_name, build_model, subject, seeds=(0, 1, 2, 3, 4), **train
 
             save_predictions(model_name, subject, seed, fold, y_test, y_pred)
             save_history(model_name, subject, seed, fold, history)
+            print(f"  seed {seed} fold {fold}: test acc {acc:.3f}")
 
     print(f"subject {subject}: mean test acc = {np.mean(accs):.3f}")
     return float(np.mean(accs))
