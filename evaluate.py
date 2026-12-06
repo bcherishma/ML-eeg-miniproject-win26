@@ -1,13 +1,15 @@
 """Tables, statistics and plots from results/predictions_<model>.csv and history_<model>.csv.
 
 Usage (from the project root):
-    python evaluate.py                 # all models found in results/
-    python evaluate.py eegnet shallow  # only these models
+    python evaluate.py                          # all models found in results/
+    python evaluate.py eegnet shallow           # only these models
+    python evaluate.py --subject 3 --fold -1    # subject-curve plot: subject 3, mean of 5 folds
+    (--subject 1 --seed 0 --fold 0 are the defaults: one single training run)
 
 Outputs: results/plots/*.png and results/subject_accuracy.csv
 """
+import argparse
 import csv
-import sys
 from collections import defaultdict
 from pathlib import Path
 
@@ -116,10 +118,10 @@ def plot_subject_bars(all_acc, ns):
     ax.set_xlabel("subject")
     ax.set_ylabel("test accuracy (mean over seeds, bars = std over seeds)")
     ax.set_ylim(0, 1.05)
-    ax.legend(loc="lower right", fontsize=8)
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.15), ncol=4, fontsize=8)
     ax.set_title("Accuracy per subject")
     fig.tight_layout()
-    fig.savefig(PLOTS / "accuracy_per_subject.png", dpi=150)
+    fig.savefig(PLOTS / "accuracy_per_subject.png", dpi=150, bbox_inches="tight")
     plt.close(fig)
 
 
@@ -205,14 +207,60 @@ def plot_learning_curves(model, history, pvals):
     plt.close(fig)
 
 
+def plot_subject_curves(models, subject, seed, fold):
+    """Accuracy and loss of every model for ONE subject (solid = train, dashed = validation).
+    fold >= 0: a single training run. fold = -1: mean over the 5 folds.
+    A dotted vertical line marks the epoch whose weights were restored (lowest val loss)."""
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.2))
+    plotted = False
+    for i, m in enumerate(models):
+        runs = {k: h for k, h in load_history(m).items() if k[0] == subject and k[1] == seed}
+        if fold >= 0:
+            runs = {k: h for k, h in runs.items() if k[2] == fold}
+        if not runs:
+            print(f"No history for {m}, subject {subject}, seed {seed}, fold {fold}")
+            continue
+        plotted = True
+        for ax, kind in zip(axes, ["acc", "loss"]):
+            for split, ls in [("train", "-"), ("val", "--")]:
+                curves = [h[f"{split}_{kind}"] for h in runs.values()]
+                y = curves[0] if len(curves) == 1 else mean_curve(curves)
+                ax.plot(y, color=f"C{i}", ls=ls, label=f"{m} {split}")
+        if len(runs) == 1:
+            best = int(np.argmin(next(iter(runs.values()))["val_loss"]))
+            for ax in axes:
+                ax.axvline(best, color=f"C{i}", ls=":", alpha=0.5)
+    if not plotted:
+        plt.close(fig)
+        return
+    axes[0].axhline(CHANCE, color="gray", ls=":")
+    axes[0].set_ylabel("accuracy")
+    axes[1].set_ylabel("cross-entropy loss")
+    for ax in axes:
+        ax.set_xlabel("epoch")
+        ax.legend(fontsize=8)
+    where = "mean of 5 folds" if fold < 0 else f"fold {fold}"
+    fig.suptitle(f"Learning curves, subject {subject:02d} (seed {seed}, {where})")
+    fig.tight_layout()
+    fig.savefig(PLOTS / f"learning_curves_subject{subject:02d}.png", dpi=150)
+    plt.close(fig)
+
+
 # ------------------------------------------------------------------- main
 def main():
     PLOTS.mkdir(parents=True, exist_ok=True)
-    models = sys.argv[1:] or sorted(
+    parser = argparse.ArgumentParser()
+    parser.add_argument("models", nargs="*")
+    parser.add_argument("--subject", type=int, default=1)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--fold", type=int, default=0, help="-1 = mean over folds")
+    args = parser.parse_args()
+    models = args.models or sorted(
         p.stem.replace("predictions_", "") for p in RESULTS.glob("predictions_*.csv"))
     if not models:
         sys.exit("No results/predictions_*.csv found. Run from the project root.")
 
+    print("Models found:", models)
     all_acc, all_means, ns, rows = {}, {}, {}, []
     for m in models:
         data = load_predictions(m)
@@ -226,6 +274,8 @@ def main():
         rows += [[m, s, means[s], np.std(acc[s]), pvals[s]] for s in sorted(acc)]
 
     plot_subject_bars(all_acc, ns)
+    plot_subject_curves([m for m in models if (RESULTS / f"history_{m}.csv").exists()],
+                        args.subject, args.seed, args.fold)
     plot_boxplot(all_means)
 
     if len(models) == 2:
@@ -233,11 +283,15 @@ def main():
         common = sorted(set(all_means[a]) & set(all_means[b]))
         xa = np.array([all_means[a][s] for s in common])
         xb = np.array([all_means[b][s] for s in common])
-        w = stats.wilcoxon(xa, xb)
         print(f"\n=== {a} vs {b} ===  paired by subject (n = {len(common)})")
         print(f"mean {a} {xa.mean():.3f} | mean {b} {xb.mean():.3f} | "
               f"mean difference {np.mean(xa - xb):+.3f}")
-        print(f"Wilcoxon signed-rank (two-sided): p = {w.pvalue:.4f}")
+        if np.allclose(xa, xb):
+            print("Results are identical: is one model a copy of the other? "
+                  "Move backup files out of results/.")
+        else:
+            w = stats.wilcoxon(xa, xb)
+            print(f"Wilcoxon signed-rank (two-sided): p = {w.pvalue:.4f}")
         if len(common) < 6:
             print("Note: with fewer than 6 subjects the test can never reach p < 0.05.")
 
